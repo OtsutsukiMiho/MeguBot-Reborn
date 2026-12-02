@@ -228,6 +228,15 @@ const sessionStore = createSessionStore(session, {
 	log: message => BotLogs('SYSTEM', `${COLOR.yellow}${message}`),
 });
 
+function recordDashboardTiming(res, name, started) {
+	res.append('Server-Timing', name + ';dur=' + (performance.now() - started).toFixed(1));
+}
+
+app.use('/api/guilds', (req, res, next) => {
+	res.locals.sessionStarted = performance.now();
+	next();
+});
+
 app.use(session({
 	store: sessionStore,
 	secret: SESSION_SECRET,
@@ -589,7 +598,9 @@ function requireConsoleGuild(permission) {
 		const { guildId } = req.params;
 		if (typeof guildId !== 'string' || !/^\d{17,20}$/.test(guildId)) return res.status(400).json({ error: 'Invalid server ID format.' });
 		try {
+			const started = performance.now();
 			const response = await sendIpcRequest({ type: 'verify_console_authority', guildId, actorId, permission }, 8000);
+			recordDashboardTiming(res, 'authority', started);
 			if (!response?.success) return res.status(response?.status || 503).json({ error: response?.error || 'Discord authority could not be verified.' });
 			req.actorDiscordId = actorId;
 			req.guildAccess = response.access;
@@ -1039,7 +1050,8 @@ async function finishDiscordOAuth(req, res) {
 app.get(['/api/auth/callback', '/api/auth/discord/callback'], finishDiscordOAuth);
 
 app.get('/api/auth/me', async (req, res) => {
-	if (!req.session?.meguUserId) return res.json({ loggedIn: false, user: null });
+	const isDeveloper = req.query.nav === '1' ? await checkDeveloperSessionAsync(req).catch(() => false) : undefined;
+	if (!req.session?.meguUserId) return res.json({ loggedIn: false, user: null, isDeveloper });
 	let user = await core.users.getUser(req.session.meguUserId);
 
 	// The row can be gone because this session was open on another device while
@@ -1055,8 +1067,8 @@ app.get('/api/auth/me', async (req, res) => {
 			}
 		}
 	}
-	if (!user) return res.json({ loggedIn: false, user: null });
-	res.json({ loggedIn: true, user });
+	if (!user) return res.json({ loggedIn: false, user: null, isDeveloper });
+	res.json({ loggedIn: true, user, isDeveloper });
 });
 
 // How long a proven pair of identities stays mergeable. Short, because the
@@ -1167,6 +1179,7 @@ app.post('/api/auth/logout', (req, res) => {
 // list for the page but not for what the page links to would draw a console
 // where every Configure button 401s.
 app.use('/api/guilds', async (req, res, next) => {
+	recordDashboardTiming(res, 'session_middleware', res.locals.sessionStarted);
 	try {
 		await ensureDiscordGuilds(req.session);
 	}
@@ -1184,7 +1197,9 @@ app.get('/api/guilds', async (req, res) => {
 	const allUserGuilds = req.session.allGuilds || req.session.adminGuilds || [];
 	const guildIds = [...new Set([...allUserGuilds.map(g => g.id), ...(req.session.adminGuilds || []).map(g => g.id)])];
 
+	const presenceStarted = performance.now();
 	const ipcRes = await sendIpcRequest({ type: 'check_guilds_presence', guildIds });
+	recordDashboardTiming(res, 'bot_presence', presenceStarted);
 
 	// A null response means the bot could not be reached at all — no IPC channel
 	// (web.js started standalone instead of forked by index.js), the bot process
@@ -1262,7 +1277,7 @@ app.get('/api/guilds', async (req, res) => {
 		});
 	}
 
-	res.json({ success: true, botOnline, guilds: enrichedGuilds });
+	res.json({ success: true, viewerId: req.session.user?.id, botOnline, guilds: enrichedGuilds });
 });
 
 function toBooleanSetting(value, defaultValue = true) {
@@ -1290,7 +1305,12 @@ function safeInternalReturn(value) {
 app.get('/api/guilds/:guildId', requireGuildAccess, async (req, res) => {
 	const { guildId } = req.params;
 
-	const botDetails = await sendIpcRequest({ type: 'get_guild_details', guildId }, 8000);
+	const roleOptions = req.guildAccess.isAdmin && ['role-options', 'role-options-only'].includes(req.query.view);
+	const summary = roleOptions || req.query.view === 'summary' || !req.guildAccess.isAdmin;
+	const started = performance.now();
+	const botDetails = await sendIpcRequest({ type: 'get_guild_details', guildId, summary, roleOptions }, 8000);
+	recordDashboardTiming(res, 'bot_details', started);
+	const viewerId = req.session.user?.id;
 	const sessionGuild = (req.session.adminGuilds || []).find(g => String(g.id) === String(guildId))
 		|| (req.session.allGuilds || []).find(g => String(g.id) === String(guildId));
 	const guildName = (botDetails && botDetails.name) || (sessionGuild && sessionGuild.name) || 'Discord Server';
@@ -1308,13 +1328,21 @@ app.get('/api/guilds/:guildId', requireGuildAccess, async (req, res) => {
 			icon: guildIcon,
 			isBotInGuild,
 			isAdmin: false,
+			viewerId,
 			isOwner: Boolean(req.guildAccess.isOwner),
 			isMember: true,
 			channels: textChannels,
 		});
 	}
 
+	if (req.query.view === 'roster' || req.query.view === 'role-options-only') {
+		if (!botDetails?.exists) return res.status(503).json({ success: false });
+		return res.json({ success: true, members: botDetails.members, roles: botDetails.roles });
+	}
+
+	const configStarted = performance.now();
 	const vars = await database.getAllGuildVars(guildId);
+	recordDashboardTiming(res, 'guild_config', configStarted);
 
 	res.json({
 		success: true,
@@ -1322,6 +1350,9 @@ app.get('/api/guilds/:guildId', requireGuildAccess, async (req, res) => {
 		name: guildName,
 		isBotInGuild,
 		isAdmin: true,
+		viewerId,
+		roleCount: botDetails?.roleCount,
+		memberCount: botDetails?.memberCount,
 		isOwner: Boolean(req.guildAccess.isOwner),
 		isMember: true,
 		channels: (botDetails && botDetails.channels) || [],

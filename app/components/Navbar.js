@@ -56,23 +56,16 @@ export default function Navbar() {
 	}, []);
 
 	useEffect(() => {
-		fetch('/api/auth/me')
+		fetch('/api/auth/me?nav=1')
 			.then(res => res.json())
 			.then(data => {
+				setIsDev(Boolean(data.isDeveloper));
 				if (data.loggedIn && data.user) {
 					setUser(data.user);
 				}
 			})
 			.catch(() => setUser(null));
 
-		fetch('/api/developer/check')
-			.then(res => res.json())
-			.then(data => {
-				if (data.isDeveloper) {
-					setIsDev(true);
-				}
-			})
-			.catch(() => setIsDev(false));
 	}, []);
 
 	// The hero is a full viewport tall on a laptop and, on a phone, barely more
