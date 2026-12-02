@@ -2,6 +2,7 @@
 
 import { use, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import Link from 'next/link';
+import dynamic from 'next/dynamic';
 import { validVoiceTemplate } from '../../../core/voice-qol-settings';
 import { useRouter } from 'next/navigation';
 import {
@@ -31,20 +32,6 @@ import {
 import { recentServerList, rememberServerList } from '../../lib/server-list-cache';
 import AuthGate from '../../components/AuthGate';
 import WelcomeTab from '../../components/Tabs/WelcomeTab';
-import AutoroleTab from '../../components/Tabs/AutoroleTab';
-import RoleManagerTab from '../../components/Tabs/RoleManagerTab';
-import MemberManagerTab from '../../components/Tabs/MemberManagerTab';
-import NicknameManagerTab from '../../components/Tabs/NicknameManagerTab';
-import VoiceTtsTab from '../../components/Tabs/VoiceTtsTab';
-import HoneypotTab from '../../components/Tabs/HoneypotTab';
-import LanguageTab from '../../components/Tabs/LanguageTab';
-import AutomodTab from '../../components/Tabs/AutomodTab';
-import ReactionRolesTab from '../../components/Tabs/ReactionRolesTab';
-import AuditLogsTab from '../../components/Tabs/AuditLogsTab';
-import EmbedCreatorTab from '../../components/Tabs/EmbedCreatorTab';
-import AudioQueueTab from '../../components/Tabs/AudioQueueTab';
-import PersonalSettingsTab from '../../components/Tabs/PersonalSettingsTab';
-import ProjectsTeamsTab from '../../components/Tabs/ProjectsTeamsTab';
 import CustomSelect from '../../components/CustomSelect';
 import FloatingSaveBar from '../../components/FloatingSaveBar';
 import Toast from '../../components/Toast';
@@ -53,6 +40,27 @@ import { useCopy } from '../../copy';
 import styles from '../servers.module.css';
 const { emptyServerToolDrafts, getLocalDraftToolIds } = require('../../../core/server-dashboard-drafts');
 const DISCORD_TEAMS_ENABLED = process.env.NEXT_PUBLIC_MEGU_PROJECT_TEAMS_DISCORD_ENABLED !== '0';
+
+function TabLoading() {
+	const { t } = useCopy();
+	return <p role="status">{t.servers.loadingServer}</p>;
+}
+
+// Keep Welcome eager; other tab modules load only when their panel renders.
+const AutoroleTab = dynamic(() => import('../../components/Tabs/AutoroleTab'), { loading: TabLoading });
+const RoleManagerTab = dynamic(() => import('../../components/Tabs/RoleManagerTab'), { loading: TabLoading });
+const MemberManagerTab = dynamic(() => import('../../components/Tabs/MemberManagerTab'), { loading: TabLoading });
+const NicknameManagerTab = dynamic(() => import('../../components/Tabs/NicknameManagerTab'), { loading: TabLoading });
+const VoiceTtsTab = dynamic(() => import('../../components/Tabs/VoiceTtsTab'), { loading: TabLoading });
+const HoneypotTab = dynamic(() => import('../../components/Tabs/HoneypotTab'), { loading: TabLoading });
+const LanguageTab = dynamic(() => import('../../components/Tabs/LanguageTab'), { loading: TabLoading });
+const AutomodTab = dynamic(() => import('../../components/Tabs/AutomodTab'), { loading: TabLoading });
+const ReactionRolesTab = dynamic(() => import('../../components/Tabs/ReactionRolesTab'), { loading: TabLoading });
+const AuditLogsTab = dynamic(() => import('../../components/Tabs/AuditLogsTab'), { loading: TabLoading });
+const EmbedCreatorTab = dynamic(() => import('../../components/Tabs/EmbedCreatorTab'), { loading: TabLoading });
+const AudioQueueTab = dynamic(() => import('../../components/Tabs/AudioQueueTab'), { loading: TabLoading });
+const PersonalSettingsTab = dynamic(() => import('../../components/Tabs/PersonalSettingsTab'), { loading: TabLoading });
+const ProjectsTeamsTab = dynamic(() => import('../../components/Tabs/ProjectsTeamsTab'), { loading: TabLoading });
 
 const TAB_DEFINITIONS = [
 	...(DISCORD_TEAMS_ENABLED ? [{ id: 'projects', group: 'community', icon: FolderKanban }] : []),

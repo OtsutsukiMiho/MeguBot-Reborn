@@ -22,7 +22,7 @@ const { createPaymentDueSweep } = require('../../adapters/notifications/payment-
 const { createProjectDeadlineSweep } = require('../../adapters/notifications/project-deadlines.js');
 const { createProjectChannelDispatcher } = require('../../adapters/notifications/project-channel-dispatcher.js');
 const { createBlockGuard, INVALID_REQUEST_STOP_THRESHOLD } = require('../../adapters/discord/rate-limit.js');
-const { createSessionStore } = require('../../adapters/http/pg-session-store.js');
+const { createSessionStore, SESSION_ACTIVITY_WRITE_INTERVAL_MS } = require('../../adapters/http/pg-session-store.js');
 const { createMutationOriginGuard } = require('../../adapters/http/mutation-origin.js');
 const healthLog = require('../../adapters/health/health-log.js');
 
@@ -309,7 +309,10 @@ app.use((req, res, next) => {
 			});
 		}
 
-		req.session.lastActivity = now;
+		// Persist activity at most once a minute; idle expiry can be <60s early.
+		if (!req.session.lastActivity || now - req.session.lastActivity >= SESSION_ACTIVITY_WRITE_INTERVAL_MS) {
+			req.session.lastActivity = now;
+		}
 	}
 	next();
 });
