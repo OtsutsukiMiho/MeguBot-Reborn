@@ -38,6 +38,7 @@ const CREATE_OAUTH_INDEX = 'CREATE INDEX IF NOT EXISTS web_oauth_consumptions_ex
 
 const DEFAULT_TTL_MS = 24 * 60 * 60 * 1000;
 const PRUNE_INTERVAL_MS = 60 * 60 * 1000;
+const SESSION_ACTIVITY_WRITE_INTERVAL_MS = 60_000;
 
 /** When the cookie says it dies, or a day from now if it never says. */
 function expiryOf(sess, ttlMs) {
@@ -130,6 +131,12 @@ function createSessionStore(session, { ttlMs = DEFAULT_TTL_MS, log = () => undef
 		// Called on every request for an unmodified session. Only the deadline
 		// moves, so this never rewrites the payload.
 		touch(sid, sess, callback) {
+			// Authenticated middleware saves activity at least once per interval.
+			// Skip the redundant deadline write between those full saves.
+			const age = Date.now() - sess.lastActivity;
+			if (sess.meguUserId && Number.isFinite(sess.lastActivity) && age >= 0 && age < SESSION_ACTIVITY_WRITE_INTERVAL_MS) {
+				return callback(null);
+			}
 			ensureTable()
 				.then(() => core.db.query('UPDATE web_sessions SET expires_at = $2 WHERE sid = $1', [sid, expiryOf(sess, ttlMs)]))
 				.then(() => callback(null))
@@ -152,4 +159,4 @@ function createSessionStore(session, { ttlMs = DEFAULT_TTL_MS, log = () => undef
 	return store;
 }
 
-module.exports = { createSessionStore };
+module.exports = { createSessionStore, SESSION_ACTIVITY_WRITE_INTERVAL_MS };
