@@ -31,6 +31,7 @@ import {
 } from 'lucide-react';
 import { recentServerList, rememberServerList } from '../../lib/server-list-cache';
 import AuthGate from '../../components/AuthGate';
+import MainContextLoading from '../../components/MainContextLoading';
 import WelcomeTab from '../../components/Tabs/WelcomeTab';
 import CustomSelect from '../../components/CustomSelect';
 import FloatingSaveBar from '../../components/FloatingSaveBar';
@@ -43,7 +44,7 @@ const DISCORD_TEAMS_ENABLED = process.env.NEXT_PUBLIC_MEGU_PROJECT_TEAMS_DISCORD
 
 function TabLoading() {
 	const { t } = useCopy();
-	return <p role="status">{t.servers.loadingServer}</p>;
+	return <MainContextLoading title={t.servers.loadingServer} description={t.servers.loadingServerLede} />;
 }
 
 // Keep Welcome eager; other tab modules load only when their panel renders.
@@ -568,7 +569,7 @@ function ServerWorkspace({ guildId }) {
 
 	const tabPanel = needsRoster ? (rosterError
 		? <button type="button" onClick={() => setRosterRetry(value => value + 1)}>{copy.retry}</button>
-		: <p role="status">{copy.loadingServer}</p>) : (
+		: <TabLoading />) : (
 		<>
 			{activeTab === 'personal' && <PersonalSettingsTab guildId={guildId} serverName={serverName} initialChannels={channels} showToast={showToast} onEditorDirtyChange={handleEditorDirtyChange} />}
 			{activeTab === 'projects' && <ProjectsTeamsTab guildId={guildId} serverName={serverName} />}
