@@ -28,6 +28,7 @@ import {
 	UsersRound,
 	Volume2,
 } from 'lucide-react';
+import { recentServerList, rememberServerList } from '../../lib/server-list-cache';
 import AuthGate from '../../components/AuthGate';
 import WelcomeTab from '../../components/Tabs/WelcomeTab';
 import AutoroleTab from '../../components/Tabs/AutoroleTab';
@@ -72,6 +73,11 @@ const TAB_DEFINITIONS = [
 ];
 
 const TAB_IDS = new Set(TAB_DEFINITIONS.map(tab => tab.id));
+function tabView(tab) {
+	if (['members', 'nicknames', 'roles'].includes(tab)) return 'roster';
+	if (['autorole', 'reactionroles'].includes(tab)) return 'role-options';
+	return 'summary';
+}
 const MEMBER_TAB_IDS = new Set(['personal', 'projects']);
 const GROUP_ORDER = ['community', 'people', 'safety', 'voice', 'tools', 'you'];
 
@@ -95,6 +101,10 @@ function guildIconUrl(guildId, icon) {
 
 export default function ServerConfigPage({ params }) {
 	const { guildId } = use(params);
+	return <ServerWorkspace key={guildId} guildId={guildId} />;
+}
+
+function ServerWorkspace({ guildId }) {
 	const router = useRouter();
 	const { t, fmt } = useCopy();
 	const copy = t.servers;
@@ -103,6 +113,10 @@ export default function ServerConfigPage({ params }) {
 	const [activeTab, setActiveTab] = useState('welcome');
 	const [navQuery, setNavQuery] = useState('');
 	const [guildData, setGuildData] = useState(null);
+	const [loadedView, setLoadedView] = useState('summary');
+	const [rosterError, setRosterError] = useState(false);
+	const [rosterRetry, setRosterRetry] = useState(0);
+	const [switcherRequested, setSwitcherRequested] = useState(false);
 	const [activeGuilds, setActiveGuilds] = useState([]);
 	const [loading, setLoading] = useState(true);
 	const [loadError, setLoadError] = useState('');
@@ -138,7 +152,9 @@ export default function ServerConfigPage({ params }) {
 		if (!quiet) setLoading(true);
 		setLoadError('');
 		try {
-			const response = await fetch(`/api/guilds/${guildId}`, { credentials: 'same-origin' });
+			const requestedTab = new URLSearchParams(window.location.search).get('tab');
+			const view = tabView(requestedTab);
+			const response = await fetch(`/api/guilds/${guildId}?view=${view === 'roster' ? 'full' : view}`, { credentials: 'same-origin' });
 			const data = await response.json().catch(() => ({}));
 			if (response.status === 401) {
 				setNeedLogin(true);
@@ -151,6 +167,7 @@ export default function ServerConfigPage({ params }) {
 			if (!response.ok || !data.success) throw new Error(data.error || copyRef.current.loadServerFailed);
 
 			setGuildData(data);
+			setLoadedView(data.isBotInGuild ? view : 'summary');
 			setNeedLogin(false);
 			setIsForbidden(false);
 			setIconFailed(false);
@@ -199,14 +216,68 @@ export default function ServerConfigPage({ params }) {
 		const requestedTab = new URLSearchParams(window.location.search).get('tab');
 		if (requestedTab && TAB_IDS.has(requestedTab)) setActiveTab(requestedTab);
 		fetchServerData();
+	}, [fetchServerData]);
 
-		fetch('/api/guilds', { credentials: 'same-origin' })
+	const viewerId = guildData?.viewerId;
+	const needServerList = switcherRequested || activeTab === 'embeds';
+	useEffect(() => {
+		if (!viewerId) return;
+		const cached = recentServerList(viewerId);
+		if (cached) {
+			setActiveGuilds(cached.filter(guild => guild.isBotInGuild));
+			return;
+		}
+		if (!needServerList) return;
+		const controller = new AbortController();
+		fetch('/api/guilds', { signal: controller.signal })
 			.then(response => response.ok ? response.json() : null)
 			.then(data => {
-				if (data?.success && data.guilds) setActiveGuilds(data.guilds.filter(guild => guild.isBotInGuild));
+				if (!data?.success || data.viewerId !== viewerId || controller.signal.aborted) return;
+				rememberServerList(data);
+				setActiveGuilds(data.guilds.filter(guild => guild.isBotInGuild));
 			})
 			.catch(() => undefined);
-	}, [fetchServerData]);
+		return () => controller.abort();
+	}, [viewerId, needServerList]);
+
+	const requestedView = tabView(activeTab);
+	const needsRoster = guildData?.isAdmin && requestedView !== 'summary' && loadedView !== 'roster' && loadedView !== requestedView;
+	useEffect(() => {
+		if (!needsRoster) return;
+		const controller = new AbortController();
+		setRosterError(false);
+		async function load() {
+			try {
+				const response = await fetch(`/api/guilds/${guildId}?view=${requestedView === 'roster' ? 'roster' : 'role-options-only'}`, { signal: controller.signal });
+				if (response.status === 401) return setNeedLogin(true);
+				if (response.status === 403) return setIsForbidden(true);
+				const data = await response.json();
+				if (!response.ok || !Array.isArray(data.roles) || (requestedView === 'roster' && !Array.isArray(data.members))) throw new Error();
+				if (controller.signal.aborted) return;
+				setGuildData(previous => ({ ...previous, roles: data.roles, members: data.members }));
+				setLoadedView(requestedView);
+			} catch {
+				if (!controller.signal.aborted) setRosterError(true);
+			}
+		}
+		load();
+		return () => controller.abort();
+	}, [guildId, needsRoster, requestedView, rosterRetry]);
+
+	const measuredWelcome = useRef(false);
+	useEffect(() => {
+		if (loading || !guildData || measuredWelcome.current) return;
+		measuredWelcome.current = true;
+		if (!guildData.isAdmin || activeTab !== 'welcome') return;
+		const opened = performance.getEntriesByName('megu-server-open', 'mark').at(-1);
+		// Direct URL loads start at navigationStart. SPA card clicks carry their own mark.
+		const directLoad = performance.getEntriesByType('navigation')[0]?.name;
+		const viaCard = opened?.detail === String(guildId);
+		if (!viaCard && (!directLoad || new URL(directLoad).pathname !== location.pathname)) return;
+		performance.clearMeasures('megu-welcome-ready');
+		performance.measure('megu-welcome-ready', { start: viaCard ? opened.startTime : 0 });
+		if (viaCard) performance.clearMarks('megu-server-open');
+	}, [activeTab, guildData, guildId, loading]);
 
 	const configDirty = !!initialState && !sameValue(config, initialState.cfg);
 	const automodDirty = !!initialState && !sameValue(automod, initialState.am);
@@ -487,7 +558,9 @@ export default function ServerConfigPage({ params }) {
 	const iconUrl = guildIconUrl(guildId, guildData.icon);
 	const ActiveIcon = activeDefinition.icon;
 
-	const tabPanel = (
+	const tabPanel = needsRoster ? (rosterError
+		? <button type="button" onClick={() => setRosterRetry(value => value + 1)}>{copy.retry}</button>
+		: <p role="status">{copy.loadingServer}</p>) : (
 		<>
 			{activeTab === 'personal' && <PersonalSettingsTab guildId={guildId} serverName={serverName} initialChannels={channels} showToast={showToast} onEditorDirtyChange={handleEditorDirtyChange} />}
 			{activeTab === 'projects' && <ProjectsTeamsTab guildId={guildId} serverName={serverName} />}
@@ -526,6 +599,9 @@ export default function ServerConfigPage({ params }) {
 				</div>
 				<div className={styles.contextActions}>
 					<span className={guildData.isBotInGuild ? styles.readyBadge : styles.unknownBadge}><Bot size={14} />{guildData.isBotInGuild ? copy.meguPresent : copy.meguUnavailable}</span>
+					{viewerId && !activeGuilds.length && !needServerList && (
+						<button type="button" onClick={() => setSwitcherRequested(true)}>{copy.quickSwitch}</button>
+					)}
 					{activeGuilds.length > 1 && (
 						<div className={styles.serverSwitchControl}>
 							<CustomSelect
@@ -549,8 +625,8 @@ export default function ServerConfigPage({ params }) {
 							<dl>
 								<div><dt>{copy.serverIdentifier}</dt><dd><Hash size={13} />{guildId}</dd></div>
 								<div><dt>{copy.channelsLabel}</dt><dd>{fmt.number(channels.length)}</dd></div>
-								<div><dt>{copy.rolesLabel}</dt><dd>{fmt.number(roles.length)}</dd></div>
-								<div><dt>{copy.membersLabel}</dt><dd>{fmt.number(members.length)}</dd></div>
+								<div><dt>{copy.rolesLabel}</dt><dd>{fmt.number(guildData.roleCount ?? roles.length)}</dd></div>
+								<div><dt>{copy.membersLabel}</dt><dd>{fmt.number(guildData.memberCount ?? members.length)}</dd></div>
 							</dl>
 						</div>
 					</details>
