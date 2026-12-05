@@ -1053,9 +1053,11 @@ async function finishDiscordOAuth(req, res) {
 app.get(['/api/auth/callback', '/api/auth/discord/callback'], finishDiscordOAuth);
 
 app.get('/api/auth/me', async (req, res) => {
-	const isDeveloper = req.query.nav === '1' ? await checkDeveloperSessionAsync(req).catch(() => false) : undefined;
-	if (!req.session?.meguUserId) return res.json({ loggedIn: false, user: null, isDeveloper });
-	let user = await core.users.getUser(req.session.meguUserId);
+	// Navbar hint only; developer routes still check through requireDeveloper.
+	const developerHint = req.query.nav === '1' ? navDeveloperHint(req) : undefined;
+	if (!req.session?.meguUserId) return res.json({ loggedIn: false, user: null, isDeveloper: await developerHint });
+	const [firstUser, isDeveloper] = await Promise.all([core.users.getUser(req.session.meguUserId), developerHint]);
+	let user = firstUser;
 
 	// The row can be gone because this session was open on another device while
 	// the account was merged somewhere else. That is not an expired session —
@@ -2509,6 +2511,23 @@ async function checkDeveloperSessionAsync(req) {
 	}
 
 	return false;
+}
+
+// Navbar asks on every page. Cache the answer per identity for a minute so a
+// page view does not cost the developer-list and identity queries each time.
+const NAV_DEVELOPER_TTL_MS = 60_000;
+const navDeveloperCache = new Map();
+
+async function navDeveloperHint(req) {
+	const sess = req.session;
+	const key = `${sess?.user?.id || sess?.discordUser?.id || ''}|${sess?.meguUserId || ''}`;
+	if (key === '|') return false;
+	const cached = navDeveloperCache.get(key);
+	if (cached && cached.expires > Date.now()) return cached.value;
+	const value = await checkDeveloperSessionAsync(req).catch(() => false);
+	if (navDeveloperCache.size >= 5000) navDeveloperCache.clear();
+	navDeveloperCache.set(key, { value, expires: Date.now() + NAV_DEVELOPER_TTL_MS });
+	return value;
 }
 
 async function requireDeveloper(req, res, next) {

@@ -47,21 +47,46 @@ function TabLoading() {
 	return <MainContextLoading title={t.servers.loadingServer} description={t.servers.loadingServerLede} />;
 }
 
-// Keep Welcome eager; other tab modules load only when their panel renders.
-const AutoroleTab = dynamic(() => import('../../components/Tabs/AutoroleTab'), { loading: TabLoading });
-const RoleManagerTab = dynamic(() => import('../../components/Tabs/RoleManagerTab'), { loading: TabLoading });
-const MemberManagerTab = dynamic(() => import('../../components/Tabs/MemberManagerTab'), { loading: TabLoading });
-const NicknameManagerTab = dynamic(() => import('../../components/Tabs/NicknameManagerTab'), { loading: TabLoading });
-const VoiceTtsTab = dynamic(() => import('../../components/Tabs/VoiceTtsTab'), { loading: TabLoading });
-const HoneypotTab = dynamic(() => import('../../components/Tabs/HoneypotTab'), { loading: TabLoading });
-const LanguageTab = dynamic(() => import('../../components/Tabs/LanguageTab'), { loading: TabLoading });
-const AutomodTab = dynamic(() => import('../../components/Tabs/AutomodTab'), { loading: TabLoading });
-const ReactionRolesTab = dynamic(() => import('../../components/Tabs/ReactionRolesTab'), { loading: TabLoading });
-const AuditLogsTab = dynamic(() => import('../../components/Tabs/AuditLogsTab'), { loading: TabLoading });
-const EmbedCreatorTab = dynamic(() => import('../../components/Tabs/EmbedCreatorTab'), { loading: TabLoading });
-const AudioQueueTab = dynamic(() => import('../../components/Tabs/AudioQueueTab'), { loading: TabLoading });
-const PersonalSettingsTab = dynamic(() => import('../../components/Tabs/PersonalSettingsTab'), { loading: TabLoading });
-const ProjectsTeamsTab = dynamic(() => import('../../components/Tabs/ProjectsTeamsTab'), { loading: TabLoading });
+// Keep Welcome eager; other tab modules load when their panel renders, or
+// earlier when the pointer or focus reaches their menu item (prefetchTab).
+const TAB_LOADERS = {
+	autorole: () => import('../../components/Tabs/AutoroleTab'),
+	roles: () => import('../../components/Tabs/RoleManagerTab'),
+	members: () => import('../../components/Tabs/MemberManagerTab'),
+	nicknames: () => import('../../components/Tabs/NicknameManagerTab'),
+	tts: () => import('../../components/Tabs/VoiceTtsTab'),
+	honeypot: () => import('../../components/Tabs/HoneypotTab'),
+	language: () => import('../../components/Tabs/LanguageTab'),
+	automod: () => import('../../components/Tabs/AutomodTab'),
+	reactionroles: () => import('../../components/Tabs/ReactionRolesTab'),
+	audit: () => import('../../components/Tabs/AuditLogsTab'),
+	embeds: () => import('../../components/Tabs/EmbedCreatorTab'),
+	audioqueue: () => import('../../components/Tabs/AudioQueueTab'),
+	personal: () => import('../../components/Tabs/PersonalSettingsTab'),
+	projects: () => import('../../components/Tabs/ProjectsTeamsTab'),
+};
+
+const AutoroleTab = dynamic(TAB_LOADERS.autorole, { loading: TabLoading });
+const RoleManagerTab = dynamic(TAB_LOADERS.roles, { loading: TabLoading });
+const MemberManagerTab = dynamic(TAB_LOADERS.members, { loading: TabLoading });
+const NicknameManagerTab = dynamic(TAB_LOADERS.nicknames, { loading: TabLoading });
+const VoiceTtsTab = dynamic(TAB_LOADERS.tts, { loading: TabLoading });
+const HoneypotTab = dynamic(TAB_LOADERS.honeypot, { loading: TabLoading });
+const LanguageTab = dynamic(TAB_LOADERS.language, { loading: TabLoading });
+const AutomodTab = dynamic(TAB_LOADERS.automod, { loading: TabLoading });
+const ReactionRolesTab = dynamic(TAB_LOADERS.reactionroles, { loading: TabLoading });
+const AuditLogsTab = dynamic(TAB_LOADERS.audit, { loading: TabLoading });
+const EmbedCreatorTab = dynamic(TAB_LOADERS.embeds, { loading: TabLoading });
+const AudioQueueTab = dynamic(TAB_LOADERS.audioqueue, { loading: TabLoading });
+const PersonalSettingsTab = dynamic(TAB_LOADERS.personal, { loading: TabLoading });
+const ProjectsTeamsTab = dynamic(TAB_LOADERS.projects, { loading: TabLoading });
+
+const prefetchedTabs = new Set();
+function prefetchTab(tabId) {
+	if (prefetchedTabs.has(tabId) || !TAB_LOADERS[tabId]) return;
+	prefetchedTabs.add(tabId);
+	TAB_LOADERS[tabId]().catch(() => prefetchedTabs.delete(tabId));
+}
 
 const TAB_DEFINITIONS = [
 	...(DISCORD_TEAMS_ENABLED ? [{ id: 'projects', group: 'community', icon: FolderKanban }] : []),
@@ -645,7 +670,7 @@ function ServerWorkspace({ guildId }) {
 			{guildData.isAdmin === false ? (
 				<section className={styles.memberPanel}>
 					<nav className={styles.memberToolNav} aria-label={copy.navigationLabel}>
-						{navigation.filter(tab => MEMBER_TAB_IDS.has(tab.id)).map(tab => { const Icon = tab.icon; return <button type="button" key={tab.id} aria-current={activeTab === tab.id ? 'page' : undefined} className={activeTab === tab.id ? styles.activeMemberTool : ''} onClick={() => commitTabSelection(tab.id)}><Icon size={16} />{tab.label}</button>; })}
+						{navigation.filter(tab => MEMBER_TAB_IDS.has(tab.id)).map(tab => { const Icon = tab.icon; return <button type="button" key={tab.id} aria-current={activeTab === tab.id ? 'page' : undefined} className={activeTab === tab.id ? styles.activeMemberTool : ''} onPointerEnter={() => prefetchTab(tab.id)} onFocus={() => prefetchTab(tab.id)} onClick={() => commitTabSelection(tab.id)}><Icon size={16} />{tab.label}</button>; })}
 					</nav>
 						<div className={styles.memberIntro} id="active-server-tool">
 							<span><ActiveIcon size={20} /></span>
@@ -673,7 +698,7 @@ function ServerWorkspace({ guildId }) {
 										<span>{copy.tabGroups[group]}</span>
 										{tabs.map(tab => {
 											const Icon = tab.icon;
-							return <button type="button" key={tab.id} className={activeTab === tab.id ? styles.activeTool : ''} aria-current={activeTab === tab.id ? 'page' : undefined} onClick={() => selectTab(tab.id)}><Icon size={16} /><span className={styles.navLabel}>{tab.label}</span>{pendingVisualToolIds.has(tab.id) ? <span className={styles.navPending}><span className={styles.srOnly}>{copy.unsavedShort}</span></span> : null}</button>;
+							return <button type="button" key={tab.id} className={activeTab === tab.id ? styles.activeTool : ''} aria-current={activeTab === tab.id ? 'page' : undefined} onPointerEnter={() => prefetchTab(tab.id)} onFocus={() => prefetchTab(tab.id)} onClick={() => selectTab(tab.id)}><Icon size={16} /><span className={styles.navLabel}>{tab.label}</span>{pendingVisualToolIds.has(tab.id) ? <span className={styles.navPending}><span className={styles.srOnly}>{copy.unsavedShort}</span></span> : null}</button>;
 										})}
 									</div>
 								);
