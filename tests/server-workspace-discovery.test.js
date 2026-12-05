@@ -26,6 +26,13 @@ const discover = vm.runInNewContext(`${source.slice(start, end)}; listManagedDis
 	},
 });
 (async () => {
+	const { recentServerList, rememberServerList } = await import('../app/lib/server-list-cache.js');
+	rememberServerList({ viewerId: 'a', botOnline: true, guilds: [admin] });
+	assert.deepEqual(recentServerList('a'), [admin]);
+	assert.equal(recentServerList('b'), null);
+	rememberServerList({ viewerId: 'a', botOnline: false, guilds: [] });
+	assert.equal(recentServerList('a'), null);
+
 	const session = { meguUserId: 'user', discordGuildsVerifiedAt: Date.now(), adminGuilds: [admin], allGuilds: [admin, member, absent] };
 	const ids = result => Array.from(result.guilds, guild => guild.id);
 	assert.deepEqual(ids(await discover(session)), [admin.id], 'Default remains management-only');
