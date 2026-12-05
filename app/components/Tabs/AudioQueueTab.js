@@ -150,11 +150,25 @@ export default function AudioQueueTab({ guildId, showToast, draft = {}, onDraftC
 		setHistoryLoading(true);
 		fetchQueue();
 		fetchAudioLogs();
+		// The queue changes in real time; history only needs to catch up. Both
+		// pause in a hidden tab so a console left open costs nothing.
+		let ticks = 0;
 		const interval = setInterval(() => {
+			if (document.visibilityState !== 'visible') return;
+			ticks += 1;
+			fetchQueue();
+			if (ticks % 5 === 0) fetchAudioLogs();
+		}, 3000);
+		const onVisible = () => {
+			if (document.visibilityState !== 'visible') return;
 			fetchQueue();
 			fetchAudioLogs();
-		}, 3000);
-		return () => clearInterval(interval);
+		};
+		document.addEventListener('visibilitychange', onVisible);
+		return () => {
+			clearInterval(interval);
+			document.removeEventListener('visibilitychange', onVisible);
+		};
 	}, [fetchAudioLogs, fetchQueue]);
 
 	useEffect(() => setAudioPage(1), [audioSearch, audioStatusFilter]);

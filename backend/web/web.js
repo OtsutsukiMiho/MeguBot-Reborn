@@ -594,17 +594,35 @@ async function discordConsoleDenial(session) {
 		: { status: 401, body: { error: 'This is the Discord bot console. Connect Discord to use it.', reason: 'discord-not-linked' } };
 }
 
-function requireConsoleGuild(permission) {
+// Each check is three Discord REST calls. Polled read-only screens opt into
+// `cacheMs` so a tab refreshing every few seconds does not become a steady
+// stream of requests against Discord; everything else re-verifies every time.
+function requireConsoleGuild(permission, { cacheMs = 0 } = {}) {
+	const granted = new Map();
 	return async (req, res, next) => {
 		const actorId = req.session?.user?.id;
 		if (!actorId) return res.status(401).json({ error: 'Unauthorized. Please log in with Discord.' });
 		const { guildId } = req.params;
 		if (typeof guildId !== 'string' || !/^\d{17,20}$/.test(guildId)) return res.status(400).json({ error: 'Invalid server ID format.' });
+		const cacheKey = `${guildId}:${actorId}`;
+		const cached = cacheMs ? granted.get(cacheKey) : null;
+		if (cached && cached.expires > Date.now()) {
+			req.actorDiscordId = actorId;
+			req.guildAccess = cached.access;
+			return next();
+		}
 		try {
 			const started = performance.now();
 			const response = await sendIpcRequest({ type: 'verify_console_authority', guildId, actorId, permission }, 8000);
 			recordDashboardTiming(res, 'authority', started);
-			if (!response?.success) return res.status(response?.status || 503).json({ error: response?.error || 'Discord authority could not be verified.' });
+			if (!response?.success) {
+				granted.delete(cacheKey);
+				return res.status(response?.status || 503).json({ error: response?.error || 'Discord authority could not be verified.' });
+			}
+			if (cacheMs) {
+				if (granted.size >= 1000) granted.clear();
+				granted.set(cacheKey, { access: response.access, expires: Date.now() + cacheMs });
+			}
 			req.actorDiscordId = actorId;
 			req.guildAccess = response.access;
 			return next();
@@ -617,6 +635,9 @@ function requireConsoleGuild(permission) {
 const requireAdminGuild = requireConsoleGuild('manage');
 const requireGuildAccess = requireConsoleGuild('member');
 const requireRoleGuild = requireConsoleGuild('roles');
+// Read-only routes the Audio Queue tab polls. Losing Manage Server takes up to
+// 30 seconds to apply here; actions on the queue still re-verify every time.
+const requireAdminGuildPolled = requireConsoleGuild('manage', { cacheMs: 30_000 });
 
 async function verifyConsoleRoles(req, res, roleIds) {
 	const response = await sendIpcRequest({ type: 'verify_console_roles', guildId: req.params.guildId, actorId: req.actorDiscordId, roleIds }, 8000);
@@ -2360,7 +2381,7 @@ app.get('/api/guilds/:guildId/audit-logs', requireAdminGuild, async (req, res) =
 });
 
 // --- Guild-Specific Audio Queue & Playback Controls ---
-app.get('/api/guilds/:guildId/audio-queue', requireAdminGuild, async (req, res) => {
+app.get('/api/guilds/:guildId/audio-queue', requireAdminGuildPolled, async (req, res) => {
 	const { guildId } = req.params;
 	try {
 		const ipcRes = await sendIpcRequest({ type: 'get_audio_queues' }, 3000);
@@ -2451,7 +2472,7 @@ app.post('/api/guilds/:guildId/audio-queue/inject', requireAdminGuild, async (re
 	}
 });
 
-app.get('/api/guilds/:guildId/audio-logs', requireAdminGuild, async (req, res) => {
+app.get('/api/guilds/:guildId/audio-logs', requireAdminGuildPolled, async (req, res) => {
 	const { guildId } = req.params;
 	const { limit, status, search } = req.query;
 	try {
