@@ -21,7 +21,7 @@ function createReminderRunner({ database, deliver, afterDelivery = async () => {
 		if (running || isBlocked()) return;
 		running = true;
 		try {
-			const reminders = await database.getActiveReminders({ throwOnError: true });
+			const reminders = await database.getActiveReminders({ throwOnError: true, dueBy: now() });
 			const active = new Set(reminders.map(r => `${r.id}:${r.reminder_time}`));
 			for (const key of attempts.keys()) if (!active.has(key)) attempts.delete(key);
 			for (const reminder of reminders) {

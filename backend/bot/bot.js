@@ -19,7 +19,7 @@ let roleSyncWorker = null;
 if (fs.existsSync('.env')) {
 	require('dotenv').config();
 }
-const { Client, ActivityType, ChannelType, Collection, Events, GatewayIntentBits, MessageFlags, PermissionFlagsBits, Partials, EmbedBuilder, Routes, AuditLogEvent, ActionRowBuilder, ButtonBuilder, ButtonStyle, ModalBuilder, TextInputBuilder, TextInputStyle } = require('discord.js');
+const { Client, ActivityType, ChannelType, Collection, Events, GatewayIntentBits, MessageFlags, PermissionFlagsBits, Partials, EmbedBuilder, AuditLogEvent, ActionRowBuilder, ButtonBuilder, ButtonStyle, ModalBuilder, TextInputBuilder, TextInputStyle } = require('discord.js');
 const { getVoiceConnection } = require('@discordjs/voice');
 const { getOrCreateVoiceConnection, getReadyVoiceConnection, getActiveVoiceSession, isSameVoiceSession } = require('./voice_connection.js');
 const {
@@ -238,19 +238,6 @@ function stamp(details) {
 	return `${details} [${INSTANCE}]`;
 }
 
-// `GET /guilds/{id}/members?limit=1000` is the single most expensive thing this
-// bot asks Discord for, and the dashboard used to ask for it twice on every page
-// load: once to render the server overview, once more when the Member Manager
-// tab opened. Three refreshes was six full roster pulls, uncached, on one of the
-// tightest per-guild buckets there is.
-//
-// A minute of staleness is invisible in a settings dashboard and turns a burst
-// of refreshes into one request. On failure — including while blocked — the last
-// good roster is served rather than nothing, because a stale member list is a
-// far better answer than an empty one.
-const ROSTER_TTL_MS = 60 * 1000;
-const rosterCache = new Map();
-
 function discordUserAssetUrl(userId, hash, asset, size) {
 	if (!userId || !hash) return null;
 	const extension = String(hash).startsWith('a_') ? 'gif' : 'png';
@@ -263,56 +250,15 @@ function accentColorHex(value) {
 	return `#${Number(value).toString(16).padStart(6, '0')}`;
 }
 
-function mapRawMember(m) {
-	const u = m.user || {};
-	return {
-		id: u.id,
-		username: u.username || 'Unknown',
-		displayName: m.nick || u.global_name || u.username || 'Unknown',
-		avatar: u.avatar
-			? discordUserAssetUrl(u.id, u.avatar, 'avatars', 128)
-			: `https://cdn.discordapp.com/embed/avatars/${Number(u.discriminator || 0) % 5}.png`,
-		banner: discordUserAssetUrl(u.id, u.banner, 'banners', 512),
-		accentColor: accentColorHex(u.accent_color),
-		isBot: !!u.bot,
-		roles: Array.isArray(m.roles) ? m.roles : [],
-	};
-}
-
-async function fetchGuildRoster(guildId, query = '') {
-	const key = `${guildId}:${query}`;
-	const cached = rosterCache.get(key);
-	if (cached && Date.now() - cached.at < ROSTER_TTL_MS) return cached.members;
-
-	const raw = await discordCall('listing server members', () => (query
-		? client.rest.get(Routes.guildMembersSearch(guildId), { query: new URLSearchParams({ query, limit: '100' }) })
-		: client.rest.get(Routes.guildMembers(guildId), { query: new URLSearchParams({ limit: '1000' }) })
-	), null);
-
-	if (!Array.isArray(raw) || raw.length === 0) return cached ? cached.members : null;
-
-	const members = raw.map(mapRawMember);
-	if (rosterCache.size > 50) rosterCache.clear();
-	rosterCache.set(key, { at: Date.now(), members });
-	return members;
-}
-
 /**
  * The dashboard's shape of a member list, read out of the gateway cache.
  *
  * discord.js already holds these — they arrived over the websocket under the
- * GuildMembers intent and cost Discord nothing to read again. `fetchGuildRoster`
- * above is the same answer bought with `GET /guilds/{id}/members?limit=1000`,
- * the most expensive request this bot makes, so both roster screens now ask
- * here first and fall back to one capped `members.fetch` only when the cache is
- * genuinely empty — a fresh boot, or a guild large enough that the gateway did
- * not send everyone.
- *
- * That leaves `fetchGuildRoster` with no callers. It is kept rather than
- * deleted because its one-minute cache and serve-the-last-good-roster-while-
- * blocked behaviour are the answer if the gateway cache ever proves too thin
- * here — but nothing reaches it today, and anything that calls it again is
- * choosing the expensive route on purpose.
+ * GuildMembers intent and cost Discord nothing to read again. The REST
+ * alternative, `GET /guilds/{id}/members?limit=1000`, is the most expensive
+ * request this bot can make, so both roster screens ask here first and fall
+ * back to one capped `members.fetch` only when the cache is genuinely empty —
+ * a fresh boot, or a guild large enough that the gateway did not send everyone.
  *
  * `query` filters in memory. A search box that goes to Discord per search is a
  * request per keystroke on a per-guild bucket, and the answer was usually

@@ -93,6 +93,7 @@ async function initDatabase() {
 					created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
 				);
 			`);
+			await client.query('CREATE INDEX IF NOT EXISTS idx_reminders_time ON reminders(reminder_time)');
 			await client.query(`
 				CREATE TABLE IF NOT EXISTS audit_logs (
 					id SERIAL PRIMARY KEY,
@@ -242,7 +243,7 @@ function sanitizeGuildVars(vars) {
  * an interaction. The symptom is "The application did not respond" on a command
  * that in fact worked: the query finished, the reply was simply too late.
  *
- * Ten seconds, not the minute `fetchGuildRoster` uses, because this is settings
+ * Ten seconds rather than a minute, because this is settings
  * rather than a roster: it collapses every read inside one event and the burst
  * that follows it, while an admin who changes something in the dashboard sees it
  * take effect before they can wonder whether it saved. `reload_guild_cache`
@@ -832,12 +833,17 @@ async function addReminder(userId, guildId, channelId, timeMs, messageText, recu
 	}
 }
 
-async function getActiveReminders({ throwOnError = false } = {}) {
+// `dueBy` limits the read to reminders whose time has come. The delivery loop
+// runs every five seconds and only ever needs those; listing screens omit it.
+async function getActiveReminders({ throwOnError = false, dueBy = null } = {}) {
+	const due = Number.isFinite(dueBy);
 	if (pool) {
 		try {
 			const res = await pool.query(
 				// Older tables have a triggered marker; current installs consume by deletion.
-				"SELECT id, user_id, guild_id, channel_id, reminder_time, message, recurring FROM reminders WHERE COALESCE((to_jsonb(reminders)->>'triggered')::boolean, FALSE) = FALSE",
+				"SELECT id, user_id, guild_id, channel_id, reminder_time, message, recurring FROM reminders WHERE COALESCE((to_jsonb(reminders)->>'triggered')::boolean, FALSE) = FALSE"
+				+ (due ? ' AND reminder_time <= $1' : ''),
+				due ? [dueBy] : [],
 			);
 			return res.rows.map(row => ({
 				id: row.id,
@@ -860,7 +866,7 @@ async function getActiveReminders({ throwOnError = false } = {}) {
 		if (fs.existsSync(filePath)) {
 			try {
 				const reminders = JSON.parse(fs.readFileSync(filePath, 'utf8'));
-				return reminders.filter(r => !r.triggered);
+				return reminders.filter(r => !r.triggered && (!due || Number(r.reminder_time) <= dueBy));
 			}
 			catch (error) {
 				if (throwOnError) throw error;
