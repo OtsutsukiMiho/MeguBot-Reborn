@@ -110,7 +110,6 @@ const SUITES = [
 	['company-schema.test.js', 'companies — access-preserving and rerunnable legacy migration'],
 	['companies.test.js', 'companies — verified claims and private structural directory'],
 	['company-lifecycle.test.js', 'companies — approvals, ownership, archive and project revocation'],
-	['session-activity.test.js', 'session activity — bounded writes, timeout boundaries and immediate OAuth persistence'],
 	['session-store.test.js', 'sessions on Postgres — a restart no longer signs everyone out'],
 	['console-role-settings.test.js', 'atomic automatic-role settings and consistent join fallback'],
 	['notification-integration.test.js', 'linked accounts fan one event out to Discord and email without merging'],

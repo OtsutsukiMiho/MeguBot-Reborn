@@ -12,7 +12,7 @@ const types = ['create_guild_role', 'update_guild_role', 'delete_guild_role', 'm
 let checks = 0;
 
 function response() {
-	return { statusCode: 200, append() {}, status(code) { this.statusCode = code; return this; }, json(body) { this.body = body; return this; }, send(body) { this.body = body; return this; } };
+	return { statusCode: 200, status(code) { this.statusCode = code; return this; }, json(body) { this.body = body; return this; }, send(body) { this.body = body; return this; } };
 }
 
 function fixture() {
@@ -68,7 +68,7 @@ function fixture() {
 }
 
 function guards(f) {
-	return vm.runInNewContext(`${web.slice(web.indexOf('function requireConsoleGuild('), web.indexOf("app.get(['/health', '/api/health']"))}; ({ requireAdminGuild, requireGuildAccess, requireRoleGuild, verifyConsoleRoles })`, { performance, recordDashboardTiming: () => {}, sendIpcRequest: request => f.ipc(request) });
+	return vm.runInNewContext(`${web.slice(web.indexOf('function requireConsoleGuild('), web.indexOf("app.get(['/health', '/api/health']"))}; ({ requireAdminGuild, requireGuildAccess, requireRoleGuild, verifyConsoleRoles })`, { sendIpcRequest: request => f.ipc(request) });
 }
 
 function route(prefix, guardSet, dependencies = {}) {
@@ -84,7 +84,7 @@ function route(prefix, guardSet, dependencies = {}) {
 	const start = web.indexOf(prefix), end = web.indexOf('\napp.', start + prefix.length);
 	assert.ok(start >= 0 && end > start);
 	let captured;
-	vm.runInNewContext(web.slice(start, end), { performance, recordDashboardTiming: () => {}, ...require('../core/voice-qol-settings'), ...require('../core/server-lang.js'), ...guardSet, ...dependencies, app: {
+	vm.runInNewContext(web.slice(start, end), { ...require('../core/voice-qol-settings'), ...require('../core/server-lang.js'), ...guardSet, ...dependencies, app: {
 		post: (...args) => { captured = args.slice(1); }, get: (...args) => { captured = args.slice(1); },
 	} });
 	return captured;

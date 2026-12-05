@@ -15,7 +15,6 @@ import {
 	UserRound,
 	UsersRound,
 } from 'lucide-react';
-import { rememberServerList } from '../lib/server-list-cache';
 import AuthGate from '../components/AuthGate';
 import MainContextLoading from '../components/MainContextLoading';
 import MeguMark from '../components/MeguMark';
@@ -118,10 +117,7 @@ function ServerCard({ guild, copy, formatNumber }) {
 	return guild.isBotInGuild === false ? (
 		<a href={destination} target="_blank" rel="noreferrer" className={styles.serverCardLink} aria-label={label}>{card}</a>
 	) : (
-		<Link href={destination} onNavigate={() => {
-			performance.clearMarks('megu-server-open');
-			performance.mark('megu-server-open', { detail: String(guild.id) });
-		}} className={styles.serverCardLink} aria-label={label}>{card}</Link>
+		<Link href={destination} className={styles.serverCardLink} aria-label={label}>{card}</Link>
 	);
 }
 
@@ -147,7 +143,6 @@ export default function ServersPage() {
 				return;
 			}
 			if (!response.ok || !body.success) throw new Error(body.error || copy.loadFailed);
-			rememberServerList(body);
 			setDenial(null);
 			setBotOnline(body.botOnline !== false);
 			setGuilds([...(body.guilds || [])].sort((left, right) => {

@@ -2724,29 +2724,6 @@ process.on('message', async (msg) => {
 			return;
 		}
 
-		const channels = guild.channels.cache
-			.filter(c => c.type === 0 || c.type === 2)
-			.map(c => ({
-				id: c.id,
-				name: c.name,
-				type: c.type,
-				parentName: c.parent ? c.parent.name : 'General Channels',
-				position: c.rawPosition || c.position || 0,
-			}))
-			.sort((a, b) => a.position - b.position);
-
-		if (msg.summary) {
-			process.send?.({
-				target: 'web', type: 'guild_details_response', reqId: msg.reqId, exists: true,
-				name: guild.name, icon: guild.iconURL(), preferredLocale: guild.preferredLocale,
-				channels, memberCount: guild.memberCount, roleCount: guild.roles.cache.size,
-				roles: msg.roleOptions ? guild.roles.cache
-					.map(role => ({ id: role.id, name: role.name, hexColor: role.hexColor, position: role.position }))
-					.sort((left, right) => right.position - left.position) : undefined,
-			});
-			return;
-		}
-
 		// The gateway cache first, because it is already in memory and costs
 		// Discord nothing. `GET /guilds/{id}/members?limit=1000` is the most
 		// expensive thing this bot asks for, and this screen used to ask for it
@@ -2768,6 +2745,17 @@ process.on('message', async (msg) => {
 				roleMemberCounts.set(rId, (roleMemberCounts.get(rId) || 0) + 1);
 			}
 		}
+
+		const channels = guild.channels.cache
+			.filter(c => c.type === 0 || c.type === 2)
+			.map(c => ({
+				id: c.id,
+				name: c.name,
+				type: c.type,
+				parentName: c.parent ? c.parent.name : 'General Channels',
+				position: c.rawPosition || c.position || 0,
+			}))
+			.sort((a, b) => a.position - b.position);
 
 		const botMember = guild.members.me;
 		const botHighestPosition = botMember ? botMember.roles.highest.position : 0;
